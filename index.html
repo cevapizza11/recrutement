@@ -110,7 +110,7 @@ table.pc td{padding:5px 4px;border-bottom:1px solid #242424}
 <body>
 <header>
   <img src="icon.svg" alt="">
-  <div><h1>Recrutement</h1><div class="v">Moule &amp; Smile · v.13/12/2026 14:00</div></div>
+  <div><h1>Recrutement</h1><div class="v">Moule &amp; Smile · v.13/12/2026 15:09</div></div>
   <div class="actions" id="hdrActions">
     <button class="ib" title="Tableau" onclick="vue('liste')">📋</button>
     <button class="ib" title="Ajouter une fiche" onclick="creerFiche()">＋</button>
@@ -908,7 +908,7 @@ const EQ_URL="https://cevapizza11.github.io/equipier/";
 let LIV=null, LIV_LECT=null, LIV_EMP=null;
 function livDefaut(){ return JSON.parse(JSON.stringify(window.LIVRET_DEFAUT||{version:1,sections:[]})); }
 async function chargerLivretAdmin(){
-  if(S.demo){ LIV=livDefaut(); LIV_LECT=[{empId:'d1',empNom:'Léa (démo)',version:1,date:null}]; LIV_EMP=[{id:'d1',name:'Léa (démo)'},{id:'d2',name:'Hugo (démo)'}]; return true; }
+  if(S.demo){ LIV=livDefaut(); LIV_LECT=[{empId:'d1',empNom:'Léa (démo)',version:1,date:null,heureLocale:new Date().toISOString(),texte:livDefaut().sections}]; LIV_EMP=[{id:'d1',name:'Léa (démo)'},{id:'d2',name:'Hugo (démo)'}]; return true; }
   if(!(await connecterPointeuse())) return false;
   const db=pointeuseApp().firestore();
   const d=await db.collection('livret').doc('contenu').get();
@@ -928,11 +928,13 @@ function dessinerLivret(){
   const v=Number(LIV.version||1);
   const lu=id=>LIV_LECT.find(x=>(x.empId||x.id)===id);
   const lignes=LIV_EMP.map(e=>{const l=lu(e.id);const ok=l&&Number(l.version)===v;
-    return `<tr><td>${esc(e.name||e.prenom||e.id)}</td><td>${l?dateTs(l.date):'—'}</td><td>${ok?'<span class="badge vert">✓ à jour</span>':l?`<span class="badge">ancienne version (${l.version})</span>`:'<span class="badge rouge">pas encore lu</span>'}</td></tr>`;}).join('');
+    const rc=(S.liste||[]).find(c=>(c.suivi&&c.suivi.demarrage||{}).pointeuseId===e.id), range=rc&&l&&Number(get(rc,'suivi.demarrage.livretPdf'))===Number(l.version);
+    const att=l?`<button class="btn petit" onclick="telechargerAttestation('${e.id}')">📄 PDF</button>${rc?(range?' <span class="badge vert">dans le dossier</span>':` <button class="btn petit" onclick="rangerDepuisListe('${e.id}')">📁 Ranger dans son dossier</button>`):' <span class="badge">pas de dossier recrutement</span>'}`:'—';
+    return `<tr><td>${esc(e.name||e.prenom||e.id)}</td><td>${l?dateTs(l.date):'—'}</td><td>${ok?'<span class="badge vert">✓ à jour</span>':l?`<span class="badge">ancienne version (${l.version})</span>`:'<span class="badge rouge">pas encore lu</span>'}</td><td>${att}</td></tr>`;}).join('');
   const nbOk=LIV_EMP.filter(e=>{const l=lu(e.id);return l&&Number(l.version)===v;}).length;
   $('app').innerHTML=bandeauDemo()+`<div class="barre-act"><button class="btn petit" onclick="vue('reglages')">← Réglages</button><a class="btn petit" target="_blank" href="${EQ_URL}">📱 Espace équipier</a></div>
   <div class="carte" style="margin-top:10px"><b style="color:var(--or)">Qui a validé le livret (version ${v}) — ${nbOk}/${LIV_EMP.length}</b>
-  <table class="pc" style="margin-top:8px"><tr><th style="text-align:left">Équipier</th><th style="text-align:left">Validé le</th><th style="text-align:left">État</th></tr>${lignes||'<tr><td colspan="3">Aucun équipier actif dans la Pointeuse.</td></tr>'}</table></div>
+  <table class="pc" style="margin-top:8px"><tr><th style="text-align:left">Équipier</th><th style="text-align:left">Validé le</th><th style="text-align:left">État</th><th style="text-align:left">Attestation signée</th></tr>${lignes||'<tr><td colspan="4">Aucun équipier actif dans la Pointeuse.</td></tr>'}</table></div>
   <div class="carte"><b style="color:var(--or)">Texte du livret</b>
   <p style="font-size:12.5px;color:var(--gris);margin:4px 0">Écriture simple : une ligne vide entre deux paragraphes, une ligne qui commence par « - » devient une puce, **mot** s'affiche en gras.${LIV.majLe?' Dernière publication : '+dateTs(LIV.majLe)+'.':' (Texte par défaut, jamais publié.)'}</p>
   ${(LIV.sections||[]).map((x,i)=>`<div class="carte" style="background:var(--carte2)"><div class="g3" style="align-items:end"><div><label class="l">Icône</label><input value="${esc(x.icone||'')}" onchange="LIV.sections[${i}].icone=this.value"></div><div><label class="l">Titre</label><input value="${esc(x.titre)}" onchange="LIV.sections[${i}].titre=this.value"></div><div><label class="l">Partie</label><select onchange="LIV.sections[${i}].groupe=this.value"><option value="livret" ${x.groupe!=='hygiene'?'selected':''}>Livret d'accueil</option><option value="hygiene" ${x.groupe==='hygiene'?'selected':''}>Hygiène</option></select></div></div>
@@ -970,10 +972,62 @@ async function verifierLivret(r){
     if(!l.exists){ if(el()) el().innerHTML='<span style="color:#ff9b94">Pas encore lu et validé dans l\'appli équipier.</span>'; return; }
     const L=l.data(), x=L.date&&L.date.toDate?L.date.toDate():new Date();
     if(Number(L.version)!==v){ if(el()) el().innerHTML=`<span style="color:#ffb86b">Validé le ${x.toLocaleDateString('fr-FR')} mais sur l'ancienne version (${L.version}) : à revalider.</span>`; return; }
-    if(el()) el().innerHTML=`<span style="color:#7ee2a8">✓ Lu et accepté le ${x.toLocaleDateString('fr-FR')} (version ${v}).</span>`;
+    const dejaPdf=Number(get(r,'suivi.demarrage.livretPdf'))===v;
+    if(el()) el().innerHTML=`<span style="color:#7ee2a8">✓ Lu, signé et accepté le ${x.toLocaleDateString('fr-FR')} à ${x.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})} (version ${v}).</span><br>${dejaPdf?'📄 Attestation signée rangée dans le dossier ✓':'📄 Création de l\'attestation PDF…'}`;
+    if(!dejaPdf && cur()===r){ try{ await rangerAttestation(r,{id:ptId,...L}); }catch(e){ if(el()) el().innerHTML+=' <span style="color:#ff9b94">échec : '+esc(e.message)+'</span>'; } }
     if(cur()===r && !get(r,'suivi.demarrage.checks.livret')){ set(r,'suivi.demarrage.checks.livret',x.toISOString().slice(0,10)); journal('Livret d\'accueil validé par l\'équipier (appli équipier)'); sauver(); const y=scrollY; renduFiche(); scrollTo(0,y); }
   }catch(e){ if(el()) el().textContent='Vérification impossible : '+e.message; }
 }
+// ---- Attestation PDF signée de lecture du livret (13/12/2026)
+function txtPdf(t){ // jsPDF (police standard) : pas d'emoji ni de symboles hors Latin-1
+  return String(t||'').replace(/\*\*/g,'').replace(/→/g,'->').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/…/g,'...').replace(/[–—]/g,'-').replace(/≤/g,'<=').replace(/≥/g,'>=')
+    .replace(/[^\x00-\xFF€œŒ]/g,'').replace(/[ \t]+\n/g,'\n');
+}
+function pdfAttestationLivret(L){
+  const {jsPDF}=window.jspdf, pdf=new jsPDF({unit:'mm',format:'a4'}), E=(cfg().employeur||{});
+  const d=L.date&&L.date.toDate?L.date.toDate():new Date(L.heureLocale||Date.now());
+  const jour=d.toLocaleDateString('fr-FR'), heure=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Europe/Paris'});
+  let y=20; const M=18, W=174;
+  const ligne=(t,taille=10.5,gras=false,ecart=1.5)=>{pdf.setFont('helvetica',gras?'bold':'normal');pdf.setFontSize(taille);
+    pdf.splitTextToSize(txtPdf(t),W).forEach(l=>{if(y>282){pdf.addPage();y=20;}pdf.text(l,M,y);y+=taille*0.42+ecart;});};
+  ligne('ATTESTATION DE LECTURE ET D\'ACCEPTATION',15,true,2);
+  ligne('Livret d\'accueil et règles d\'hygiène - Moule & Smile',11.5,true,4); y+=2;
+  ligne(`Employeur : ${E.raison||'SAS La Marmite Bleue'}${E.siege?' - '+E.siege:''}`);
+  ligne(`Établissement : ${E.enseigne||'Moule & Smile'}${E.lieu?' - '+E.lieu:''}`); y+=3;
+  ligne(`Je soussigné(e) ${L.empNom||''}, déclare avoir lu le livret d'accueil et les règles d'hygiène et de sécurité alimentaire de Moule & Smile (version ${L.version}), les avoir compris et m'engager à les respecter.`,11,false,2); y+=3;
+  ligne(`Validé dans l'application Espace équipier le ${jour} à ${heure} (heure de Paris), après identification par le code personnel de l'équipier.`,10,false,1.5);
+  ligne(`Référence équipier : ${L.id||L.empId||''}${L.appareil?' - Appareil : '+L.appareil:''}`,8,false,1); y+=4;
+  ligne('Signature de l\'équipier :',10.5,true);
+  if(L.signature){ try{ const p=pdf.getImageProperties(L.signature), h=Math.min(35,70*p.height/p.width); pdf.addImage(L.signature,'PNG',M,y,h*p.width/p.height,h); pdf.rect(M,y,h*p.width/p.height,h); y+=h+6; }catch(e){ ligne('(signature illisible)'); } }
+  else ligne('(validation sans signature manuscrite - version antérieure de l\'appli)',9);
+  ligne(`Pour l'employeur : ${E.representant||'Thomas MARTIN'}`,10.5,true); y+=4;
+  // Annexe : le texte exact accepté
+  pdf.addPage(); y=20;
+  ligne(`ANNEXE - Texte accepté (version ${L.version})`,13,true,3);
+  (L.texte||[]).forEach(sx=>{ y+=2; ligne((sx.groupe==='hygiene'?'[Hygiène] ':'')+sx.titre,11,true,1.5); txtPdf(sx.texte).split('\n').forEach(t=>{ if(t.trim()) ligne(t.replace(/^\s*-\s+/,'-  '),9.5,false,0.8); else y+=1.5; }); });
+  if(!(L.texte||[]).length) ligne('(Texte non joint à cette validation.)',9.5);
+  const n=pdf.getNumberOfPages(); for(let i=1;i<=n;i++){pdf.setPage(i);pdf.setFontSize(8);pdf.setFont('helvetica','normal');pdf.text(txtPdf(`Attestation livret - ${L.empNom||''} - ${jour} - page ${i}/${n}`),M,290);}
+  return pdf;
+}
+async function rangerAttestation(r,L){
+  const pdf=pdfAttestationLivret(L), data=pdf.output('datauristring').split(',')[1];
+  const label=`Attestation livret d'accueil signée (v${L.version})`;
+  if(S.demo){ r.docs.push({key:'livret_attestation',label,url:'#',date:new Date().toISOString()}); }
+  else{ const j=await api('televerser',{id:r.id,fichiers:[{key:'livret_attestation',label,name:label+'.pdf',mime:'application/pdf',data}]}); Object.assign(r,{docs:j.rec.docs,journal:j.rec.journal}); }
+  set(r,'suivi.demarrage.livretPdf',Number(L.version)); sauver();
+  if(cur()===r){ const y=scrollY; renduFiche(); scrollTo(0,y); }
+  toast('Attestation livret rangée dans le dossier ✓');
+}
+function telechargerAttestation(empId){
+  const L=LIV_LECT.find(x=>(x.empId||x.id)===empId); if(!L) return;
+  pdfAttestationLivret({id:empId,...L}).save(`Attestation livret - ${L.empNom||empId}.pdf`);
+}
+async function rangerDepuisListe(empId){
+  const L=LIV_LECT.find(x=>(x.empId||x.id)===empId), r=(S.liste||[]).find(c=>(c.suivi&&c.suivi.demarrage||{}).pointeuseId===empId);
+  if(!L||!r) return;
+  try{ await rangerAttestation(r,{id:empId,...L}); dessinerLivret(); }catch(e){ alert('Échec : '+e.message); }
+}
+
 async function deconnecterPointeuse(){ try{ await pointeuseApp().auth().signOut(); toast('Pointeuse déconnectée sur cet appareil'); }catch(e){} }
 
 // =====================================================================
@@ -1100,7 +1154,7 @@ function renduReglages(){
     <li>📒 <b>Registre du personnel</b> : inscription automatique dès que contrat signé + DPAE sont cochés ; obligatoire pour passer l'étape Contrat.</li>
     <li>🩺 <b>Visite santé au travail</b> : mineur avant l'affectation ; sinon dans les 3 mois ; saisonnier de moins de 45 jours : pas de visite individuelle obligatoire.</li>
     <li>🟠 <b>CDI annualisé</b> : rappel tant que l'accord collectif autorisant l'annualisation n'est pas renseigné.</li>
-    <li>📘 <b>Livret d'accueil</b> : la case « Livret d'accueil » du premier jour se coche toute seule quand l'équipier appuie sur « J'ai lu et j'accepte » dans l'Espace équipier. Si tu publies une nouvelle version du livret, tous les équipiers doivent le revalider.</li>
+    <li>📘 <b>Livret d'accueil</b> : l'équipier signe au doigt puis appuie sur « J'ai lu et j'accepte » dans l'Espace équipier ; la case « Livret d'accueil » du premier jour se coche toute seule et une <b>attestation PDF signée</b> (nom, date, heure, signature, texte accepté) est rangée dans son dossier Drive à l'ouverture de sa fiche. Si tu publies une nouvelle version du livret, tous les équipiers doivent le revalider.</li>
     <li>🔒 <b>Passage d'étape</b> : chaque étape vérifie sa check-list (contact daté, entretien daté, décision + contrat + dates + taux, répartition et motif si temps partiel, contrat PDF + signé + DPAE + mutuelle + autorisation parentale si mineur, tenue remise, check-list du premier jour). On peut forcer le passage après confirmation.</li>
   </ul></div>
   <div class="carte"><b style="color:var(--or)">📘 Livret d'accueil (appli équipier)</b>
