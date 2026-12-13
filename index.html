@@ -110,7 +110,7 @@ table.pc td{padding:5px 4px;border-bottom:1px solid #242424}
 <body>
 <header>
   <img src="icon.svg" alt="">
-  <div><h1>Recrutement</h1><div class="v">Moule &amp; Smile · v.13/12/2026 15:31</div></div>
+  <div><h1>Recrutement</h1><div class="v">Moule &amp; Smile · v.13/12/2026 16:08</div></div>
   <div class="actions" id="hdrActions">
     <button class="ib" title="Tableau" onclick="vue('liste')">📋</button>
     <button class="ib" title="Ajouter une fiche" onclick="creerFiche()">＋</button>
@@ -929,7 +929,7 @@ function dessinerLivret(){
   const lu=id=>LIV_LECT.find(x=>(x.empId||x.id)===id);
   const lignes=LIV_EMP.map(e=>{const l=lu(e.id);const ok=l&&Number(l.version)===v;
     const rc=(S.liste||[]).find(c=>(c.suivi&&c.suivi.demarrage||{}).pointeuseId===e.id), range=rc&&l&&Number(get(rc,'suivi.demarrage.livretPdf'))===Number(l.version);
-    const att=l?`<button class="btn petit" onclick="telechargerAttestation('${e.id}')">📄 PDF</button>${rc?(range?' <span class="badge vert">dans le dossier</span>':` <button class="btn petit" onclick="rangerDepuisListe('${e.id}')">📁 Ranger dans son dossier</button>`):' <span class="badge">rangée dans « Attestations livret (sans dossier) »</span>'}`:'—';
+    const att=l?`<button class="btn petit" onclick="telechargerAttestation('${e.id}')">📄 PDF</button> <button class="btn petit" onclick="redemanderLecture('${e.id}')">↺ Redemander</button>${rc?(range?' <span class="badge vert">dans le dossier</span>':` <button class="btn petit" onclick="rangerDepuisListe('${e.id}')">📁 Ranger dans son dossier</button>`):' <span class="badge">rangée dans « Attestations livret (sans dossier) »</span>'}`:'—';
     return `<tr><td>${esc(e.name||e.prenom||e.id)}</td><td>${l?dateTs(l.date):'—'}</td><td>${ok?'<span class="badge vert">✓ à jour</span>':l?`<span class="badge">ancienne version (${l.version})</span>`:'<span class="badge rouge">pas encore lu</span>'}</td><td>${att}</td></tr>`;}).join('');
   const nbOk=LIV_EMP.filter(e=>{const l=lu(e.id);return l&&Number(l.version)===v;}).length;
   $('app').innerHTML=bandeauDemo()+`<div class="barre-act"><button class="btn petit" onclick="vue('reglages')">← Réglages</button><a class="btn petit" target="_blank" href="${EQ_URL}">📱 Espace équipier</a></div>
@@ -1014,9 +1014,22 @@ async function rangerAttestation(r,L){
   const label=`Attestation livret d'accueil signée (v${L.version})`;
   if(S.demo){ r.docs.push({key:'livret_attestation',label,url:'#',date:new Date().toISOString()}); }
   else{ const j=await api('televerser',{id:r.id,fichiers:[{key:'livret_attestation',label,name:label+'.pdf',mime:'application/pdf',data}]}); Object.assign(r,{docs:j.rec.docs,journal:j.rec.journal}); }
-  set(r,'suivi.demarrage.livretPdf',Number(L.version)); sauver();
+  set(r,'suivi.demarrage.livretPdf',Number(L.version));
+  if(cur()===r) sauver(); else if(!S.demo) await api('enregistrer',{rec:r});
   if(cur()===r){ const y=scrollY; renduFiche(); scrollTo(0,y); }
   toast('Attestation livret rangée dans le dossier ✓');
+}
+// Redemander la lecture à UN équipier : efface sa validation (l'ancienne attestation reste dans son dossier)
+async function redemanderLecture(empId){
+  const L=LIV_LECT.find(x=>(x.empId||x.id)===empId), e=LIV_EMP.find(x=>x.id===empId), nom=(L&&L.empNom)||(e&&(e.name||e.prenom))||empId;
+  if(!confirm(`Redemander la lecture du livret à ${nom} ?\n\nSa tuile affichera de nouveau « À lire » et il devra relire et resigner. Son ancienne attestation reste dans son dossier.`)) return;
+  try{
+    if(!S.demo) await pointeuseApp().firestore().collection('livret-lectures').doc(empId).delete();
+    LIV_LECT=LIV_LECT.filter(x=>(x.empId||x.id)!==empId);
+    const rc=(S.liste||[]).find(c=>(c.suivi&&c.suivi.demarrage||{}).pointeuseId===empId);
+    if(rc){ set(rc,'suivi.demarrage.livretPdf',null); set(rc,'suivi.demarrage.checks.livret',''); rc.journal=rc.journal||[]; rc.journal.push({d:new Date().toISOString().slice(0,19),t:'Nouvelle lecture du livret demandée'}); if(!S.demo) await api('enregistrer',{rec:rc}); }
+    toast(`${nom} devra relire et resigner le livret ✓`); dessinerLivret();
+  }catch(err){ alert('Impossible : '+err.message); }
 }
 function telechargerAttestation(empId){
   const L=LIV_LECT.find(x=>(x.empId||x.id)===empId); if(!L) return;
@@ -1154,7 +1167,7 @@ function renduReglages(){
     <li>📒 <b>Registre du personnel</b> : inscription automatique dès que contrat signé + DPAE sont cochés ; obligatoire pour passer l'étape Contrat.</li>
     <li>🩺 <b>Visite santé au travail</b> : mineur avant l'affectation ; sinon dans les 3 mois ; saisonnier de moins de 45 jours : pas de visite individuelle obligatoire.</li>
     <li>🟠 <b>CDI annualisé</b> : rappel tant que l'accord collectif autorisant l'annualisation n'est pas renseigné.</li>
-    <li>📘 <b>Livret d'accueil</b> : l'équipier signe au doigt puis appuie sur « J'ai lu et j'accepte » dans l'Espace équipier ; la case « Livret d'accueil » du premier jour se coche toute seule et une <b>attestation PDF signée</b> (nom, date, heure, signature, texte accepté) est rangée tout de suite dans son dossier Drive (équipier sans dossier de recrutement : dossier « Attestations livret (équipiers sans dossier) »). Si tu publies une nouvelle version du livret, tous les équipiers doivent le revalider.</li>
+    <li>📘 <b>Livret d'accueil</b> : l'équipier signe au doigt puis appuie sur « J'ai lu et j'accepte » dans l'Espace équipier ; la case « Livret d'accueil » du premier jour se coche toute seule et une <b>attestation PDF signée</b> (nom, date, heure, signature, texte accepté) est rangée tout de suite dans son dossier Drive (équipier sans dossier de recrutement : dossier « Attestations livret (équipiers sans dossier) »). Si tu publies une nouvelle version du livret, tous les équipiers doivent le revalider ; le bouton « ↺ Redemander » (Réglages › Livret) le redemande à un seul équipier.</li>
     <li>🔒 <b>Passage d'étape</b> : chaque étape vérifie sa check-list (contact daté, entretien daté, décision + contrat + dates + taux, répartition et motif si temps partiel, contrat PDF + signé + DPAE + mutuelle + autorisation parentale si mineur, tenue remise, check-list du premier jour). On peut forcer le passage après confirmation.</li>
   </ul></div>
   <div class="carte"><b style="color:var(--or)">📘 Livret d'accueil (appli équipier)</b>
