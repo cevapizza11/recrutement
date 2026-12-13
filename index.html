@@ -12,6 +12,7 @@
 <script src="config.js"></script>
 <script src="contrats.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cevapizza11.github.io/equipier/livret-defaut.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -109,7 +110,7 @@ table.pc td{padding:5px 4px;border-bottom:1px solid #242424}
 <body>
 <header>
   <img src="icon.svg" alt="">
-  <div><h1>Recrutement</h1><div class="v">Moule &amp; Smile · v.25/11/2026 10:58</div></div>
+  <div><h1>Recrutement</h1><div class="v">Moule &amp; Smile · v.13/12/2026 14:00</div></div>
   <div class="actions" id="hdrActions">
     <button class="ib" title="Tableau" onclick="vue('liste')">📋</button>
     <button class="ib" title="Ajouter une fiche" onclick="creerFiche()">＋</button>
@@ -137,7 +138,7 @@ const ETAPES=[
 ];
 const IDX=Object.fromEntries(ETAPES.map((e,i)=>[e.k,i]));
 const GRILLE=[['presentation','Présentation / ponctualité'],['motivation','Motivation'],['experience','Expérience'],['dispo','Disponibilités'],['equipe','Esprit d\'équipe'],['rush','Résistance au rush']];
-const CHECK_DEMARRAGE=[['accueil','Accueil et visite du restaurant'],['livret','Livret d\'accueil / règles de la maison remis'],['hygiene','Formation hygiène / HACCP de base'],['securite','Consignes de sécurité et plans d\'évacuation'],['pointeuse','Compte créé dans la Pointeuse (bouton ci-dessus)'],['planning','Ajouté(e) dans Planning & RH (même bouton)'],['caisse','Accès caisse / appli commande si besoin']];
+const CHECK_DEMARRAGE=[['accueil','Accueil et visite du restaurant'],['livret','Livret d\'accueil lu et accepté dans l\'appli équipier (coché automatiquement)'],['hygiene','Formation hygiène / HACCP de base'],['securite','Consignes de sécurité et plans d\'évacuation'],['pointeuse','Compte créé dans la Pointeuse (bouton ci-dessus)'],['planning','Ajouté(e) dans Planning & RH (même bouton)'],['caisse','Accès caisse / appli commande si besoin']];
 const ARTICLES_TENUE=['T-shirt Moule & Smile','Casquette','Tablier'];
 let S={cle:localStorage.getItem('rec_cle')||'',candidats:[],config:null,sheetUrl:'',driveUrl:'',vue:'liste',filtre:'actifs',recherche:'',id:null,demo:false};
 const $=id=>document.getElementById(id);
@@ -240,6 +241,7 @@ function vue(v){S.vue=v;rendu();window.scrollTo(0,0);}
 function rendu(){
   if(S.vue==='fiche'&&cur()) return renduFiche();
   if(S.vue==='reglages') return renduReglages();
+  if(S.vue==='livret') return renduLivret();
   S.vue='liste'; renduListe();
 }
 function bandeauDemo(){return S.demo?`<div class="alerte info">Mode démonstration : l'appli n'est pas encore reliée au script Google (adresse à mettre dans config.js). Les données affichées sont fictives et rien n'est enregistré.</div>`:'';}
@@ -706,6 +708,7 @@ function etapeDemarrage(r){
   return `<div class="g2">${champ('Date du 1er jour','suivi.demarrage.date','date',{rerender:1})}${champ('Heure','suivi.demarrage.heure','time')}</div>
   <div class="barre-act"><button class="btn petit" onclick="partagerTexte(messages(cur())[4][1])">📤 Envoyer le message « premier jour »</button></div>
   ${blocPointeuse(r)}
+  ${blocLivret(r)}
   ${CHECK_DEMARRAGE.map(([k,l])=>caseC(l,'suivi.demarrage.checks.'+k)).join('')}
   ${champ('Bilan de fin de période d\'essai','suivi.demarrage.bilan','textarea')}
   <div class="carte" style="background:var(--carte2);margin-top:10px"><b style="color:var(--or)">📒 Départ de l'équipier</b>
@@ -896,6 +899,81 @@ async function creerDansPointeuse(majSeule){
     alert('Enregistrement refusé : '+(e.message||e)); fin();
   }
 }
+// =====================================================================
+//  LIVRET D'ACCUEIL — texte lu dans l'Espace équipier (13/12/2026)
+//  Firestore (projet pointagemarmitebleue) : livret/contenu {version, sections[], majLe}
+//  Validations : livret-lectures/<id équipier Pointeuse> {empId, empNom, version, date}
+// =====================================================================
+const EQ_URL="https://cevapizza11.github.io/equipier/";
+let LIV=null, LIV_LECT=null, LIV_EMP=null;
+function livDefaut(){ return JSON.parse(JSON.stringify(window.LIVRET_DEFAUT||{version:1,sections:[]})); }
+async function chargerLivretAdmin(){
+  if(S.demo){ LIV=livDefaut(); LIV_LECT=[{empId:'d1',empNom:'Léa (démo)',version:1,date:null}]; LIV_EMP=[{id:'d1',name:'Léa (démo)'},{id:'d2',name:'Hugo (démo)'}]; return true; }
+  if(!(await connecterPointeuse())) return false;
+  const db=pointeuseApp().firestore();
+  const d=await db.collection('livret').doc('contenu').get();
+  LIV = d.exists && (d.data().sections||[]).length ? d.data() : livDefaut();
+  const l=await db.collection('livret-lectures').get(); LIV_LECT=l.docs.map(x=>({id:x.id,...x.data()}));
+  const e=await db.collection('employees').get(); LIV_EMP=e.docs.map(x=>({id:x.id,...x.data()})).filter(x=>x.active!==false);
+  return true;
+}
+function dateTs(t){ const x=t&&t.toDate?t.toDate():null; return x?x.toLocaleDateString('fr-FR'):'—'; }
+async function renduLivret(){
+  $('app').innerHTML=bandeauDemo()+`<button class="btn petit" onclick="vue('reglages')">← Réglages</button><div class="carte" style="margin-top:10px">Chargement du livret…</div>`;
+  try{ if(!(await chargerLivretAdmin())){ $('app').innerHTML+=`<div class="alerte rouge">Connexion à la Pointeuse annulée.</div>`; return; } }
+  catch(e){ $('app').innerHTML+=`<div class="alerte rouge">Lecture impossible : ${esc(e.message)}<br>Vérifie que les règles Firestore du 13/12/2026 sont publiées (fichier regles-firestore.txt du dépôt equipier).</div>`; return; }
+  dessinerLivret();
+}
+function dessinerLivret(){
+  const v=Number(LIV.version||1);
+  const lu=id=>LIV_LECT.find(x=>(x.empId||x.id)===id);
+  const lignes=LIV_EMP.map(e=>{const l=lu(e.id);const ok=l&&Number(l.version)===v;
+    return `<tr><td>${esc(e.name||e.prenom||e.id)}</td><td>${l?dateTs(l.date):'—'}</td><td>${ok?'<span class="badge vert">✓ à jour</span>':l?`<span class="badge">ancienne version (${l.version})</span>`:'<span class="badge rouge">pas encore lu</span>'}</td></tr>`;}).join('');
+  const nbOk=LIV_EMP.filter(e=>{const l=lu(e.id);return l&&Number(l.version)===v;}).length;
+  $('app').innerHTML=bandeauDemo()+`<div class="barre-act"><button class="btn petit" onclick="vue('reglages')">← Réglages</button><a class="btn petit" target="_blank" href="${EQ_URL}">📱 Espace équipier</a></div>
+  <div class="carte" style="margin-top:10px"><b style="color:var(--or)">Qui a validé le livret (version ${v}) — ${nbOk}/${LIV_EMP.length}</b>
+  <table class="pc" style="margin-top:8px"><tr><th style="text-align:left">Équipier</th><th style="text-align:left">Validé le</th><th style="text-align:left">État</th></tr>${lignes||'<tr><td colspan="3">Aucun équipier actif dans la Pointeuse.</td></tr>'}</table></div>
+  <div class="carte"><b style="color:var(--or)">Texte du livret</b>
+  <p style="font-size:12.5px;color:var(--gris);margin:4px 0">Écriture simple : une ligne vide entre deux paragraphes, une ligne qui commence par « - » devient une puce, **mot** s'affiche en gras.${LIV.majLe?' Dernière publication : '+dateTs(LIV.majLe)+'.':' (Texte par défaut, jamais publié.)'}</p>
+  ${(LIV.sections||[]).map((x,i)=>`<div class="carte" style="background:var(--carte2)"><div class="g3" style="align-items:end"><div><label class="l">Icône</label><input value="${esc(x.icone||'')}" onchange="LIV.sections[${i}].icone=this.value"></div><div><label class="l">Titre</label><input value="${esc(x.titre)}" onchange="LIV.sections[${i}].titre=this.value"></div><div><label class="l">Partie</label><select onchange="LIV.sections[${i}].groupe=this.value"><option value="livret" ${x.groupe!=='hygiene'?'selected':''}>Livret d'accueil</option><option value="hygiene" ${x.groupe==='hygiene'?'selected':''}>Hygiène</option></select></div></div>
+    <label class="l">Texte</label><textarea rows="8" onchange="LIV.sections[${i}].texte=this.value">${esc(x.texte)}</textarea>
+    <div class="barre-act"><button class="btn petit" onclick="bougerSection(${i},-1)">⬆️</button><button class="btn petit" onclick="bougerSection(${i},1)">⬇️</button><button class="btn petit rouge" onclick="if(confirm('Supprimer la rubrique « '+LIV.sections[${i}].titre+' » ?')){LIV.sections.splice(${i},1);dessinerLivret();}">🗑️ Supprimer</button></div></div>`).join('')}
+  <button class="btn petit" onclick="LIV.sections.push({id:'s'+Date.now(),groupe:'livret',icone:'📄',titre:'Nouvelle rubrique',texte:''});dessinerLivret()">➕ Ajouter une rubrique</button>
+  <div class="barre-act" style="margin-top:14px"><button class="btn plein" onclick="publierLivret(true)">📢 Publier — les équipiers devront revalider</button><button class="btn" onclick="publierLivret(false)">✏️ Corriger une faute (sans revalidation)</button>
+  <button class="btn petit" onclick="if(confirm('Remettre le texte par défaut ? (il faudra publier ensuite)')){const v=LIV.version;LIV=livDefaut();LIV.version=v;dessinerLivret();}">↩️ Texte par défaut</button></div></div>`;
+}
+function bougerSection(i,d){const a=LIV.sections,j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];dessinerLivret();}
+async function publierLivret(nouvelle){
+  const v=Number(LIV.version||1)+(nouvelle?1:0);
+  if(nouvelle && !confirm('Publier la version '+v+' ? Tous les équipiers verront « À lire » et devront revalider.')) return;
+  const data={version:v,sections:LIV.sections.map(x=>({id:x.id||'',groupe:x.groupe||'livret',icone:x.icone||'',titre:x.titre||'',texte:x.texte||''}))};
+  if(S.demo){LIV=data;toast('Démo : publié (fictif)');return dessinerLivret();}
+  try{ data.majLe=firebase.firestore.FieldValue.serverTimestamp(); await pointeuseApp().firestore().collection('livret').doc('contenu').set(data); LIV={...data,majLe:{toDate:()=>new Date()}}; toast(nouvelle?'Livret publié ✓ (version '+v+')':'Correction enregistrée ✓'); dessinerLivret(); }
+  catch(e){ alert('Publication impossible : '+e.message); }
+}
+// Étape Démarrage : état de la lecture du livret + case cochée automatiquement
+function blocLivret(r){
+  const d=r.suivi.demarrage||{};
+  if(!d.pointeuseId) return `<div class="alerte info">📘 Livret d'accueil : l'équipier le lira et le validera dans son appli après sa création dans la Pointeuse.</div>`;
+  setTimeout(()=>verifierLivret(r),0);
+  return `<div class="carte" style="background:var(--carte2)"><b style="color:var(--or)">📘 Livret d'accueil</b><div id="livEtat" style="font-size:13px;margin:6px 0">Vérification…</div>
+  <div class="barre-act"><button class="btn petit" onclick="vue('livret')">✏️ Livret / validations</button><a class="btn petit" target="_blank" href="${EQ_URL}">📱 Espace équipier</a></div></div>`;
+}
+async function verifierLivret(r){
+  const el=()=>document.getElementById('livEtat'); const ptId=(r.suivi.demarrage||{}).pointeuseId;
+  if(S.demo){ if(el()) el().textContent='Démo : pas de vérification.'; return; }
+  try{
+    if(!(await ptUtilisateur())){ if(el()) el().innerHTML='Connecte la Pointeuse (bouton « Renvoyer les infos ») pour vérifier.'; return; }
+    const db=pointeuseApp().firestore();
+    const [c,l]=await Promise.all([db.collection('livret').doc('contenu').get(),db.collection('livret-lectures').doc(ptId).get()]);
+    const v=c.exists?Number(c.data().version||1):Number((window.LIVRET_DEFAUT||{}).version||1);
+    if(!l.exists){ if(el()) el().innerHTML='<span style="color:#ff9b94">Pas encore lu et validé dans l\'appli équipier.</span>'; return; }
+    const L=l.data(), x=L.date&&L.date.toDate?L.date.toDate():new Date();
+    if(Number(L.version)!==v){ if(el()) el().innerHTML=`<span style="color:#ffb86b">Validé le ${x.toLocaleDateString('fr-FR')} mais sur l'ancienne version (${L.version}) : à revalider.</span>`; return; }
+    if(el()) el().innerHTML=`<span style="color:#7ee2a8">✓ Lu et accepté le ${x.toLocaleDateString('fr-FR')} (version ${v}).</span>`;
+    if(cur()===r && !get(r,'suivi.demarrage.checks.livret')){ set(r,'suivi.demarrage.checks.livret',x.toISOString().slice(0,10)); journal('Livret d\'accueil validé par l\'équipier (appli équipier)'); sauver(); const y=scrollY; renduFiche(); scrollTo(0,y); }
+  }catch(e){ if(el()) el().textContent='Vérification impossible : '+e.message; }
+}
 async function deconnecterPointeuse(){ try{ await pointeuseApp().auth().signOut(); toast('Pointeuse déconnectée sur cet appareil'); }catch(e){} }
 
 // =====================================================================
@@ -1022,8 +1100,12 @@ function renduReglages(){
     <li>📒 <b>Registre du personnel</b> : inscription automatique dès que contrat signé + DPAE sont cochés ; obligatoire pour passer l'étape Contrat.</li>
     <li>🩺 <b>Visite santé au travail</b> : mineur avant l'affectation ; sinon dans les 3 mois ; saisonnier de moins de 45 jours : pas de visite individuelle obligatoire.</li>
     <li>🟠 <b>CDI annualisé</b> : rappel tant que l'accord collectif autorisant l'annualisation n'est pas renseigné.</li>
+    <li>📘 <b>Livret d'accueil</b> : la case « Livret d'accueil » du premier jour se coche toute seule quand l'équipier appuie sur « J'ai lu et j'accepte » dans l'Espace équipier. Si tu publies une nouvelle version du livret, tous les équipiers doivent le revalider.</li>
     <li>🔒 <b>Passage d'étape</b> : chaque étape vérifie sa check-list (contact daté, entretien daté, décision + contrat + dates + taux, répartition et motif si temps partiel, contrat PDF + signé + DPAE + mutuelle + autorisation parentale si mineur, tenue remise, check-list du premier jour). On peut forcer le passage après confirmation.</li>
   </ul></div>
+  <div class="carte"><b style="color:var(--or)">📘 Livret d'accueil (appli équipier)</b>
+  <p style="font-size:13px;color:var(--gris);margin:4px 0 8px">Le texte du livret et des fiches hygiène que les équipiers lisent et valident dans leur appli. Tu le modifies ici et tu vois qui l'a validé.</p>
+  <div class="barre-act"><button class="btn petit" onclick="vue('livret')">✏️ Modifier le livret / voir les validations</button><a class="btn petit" target="_blank" href="${EQ_URL}">📱 Espace équipier</a></div></div>
   <div class="carte"><b style="color:var(--or)">Seuils</b><div class="g2">${ch('Délai pour contacter (heures)','seuils','contactHeures','number')}${ch('Délai de décision après entretien (jours)','seuils','decisionJours','number')}${ch('Alerte DPAE (jours avant le début)','seuils','dpaeJours','number')}${ch('Signature contrat extra (jours ouvrables)','seuils','contratExtraJours','number')}</div></div>
   <div class="carte"><b style="color:var(--or)">Employeur (repris dans les contrats)</b>
   <div class="g2">${ch('Raison sociale','employeur','raison')}${ch('Forme','employeur','forme')}</div>
